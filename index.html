@@ -1,6 +1,5 @@
 <!DOCTYPE html>
-<!-- "is-preview" shows the design preview strip. Remove the class once the company has approved the site. -->
-<html lang="en" class="is-preview">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -215,18 +214,11 @@ section.block{padding:clamp(92px,13.5vh,170px) calc(var(--fs) + var(--pad))}
 @media (prefers-reduced-motion:reduce){
   *,*::before{transition:none!important}
 }
-/* preview strip */
-.preview{display:none}
-.is-preview{--ft:74px}
-.is-preview .top{top:26px;height:48px}.is-preview .menu .bar{height:48px;margin-top:26px}.is-preview .skip:focus{top:30px}
-.is-preview .preview{position:fixed;z-index:51;top:0;left:0;right:0;height:26px;display:grid;place-items:center;background:var(--white);color:var(--black);font-size:15px;line-height:1;font-weight:600;white-space:nowrap}
-@media (max-height:520px) and (orientation:landscape){.is-preview{--ft:68px}.is-preview .top{height:42px}}
 </style>
 </head>
 <body>
 <a class="skip" href="#find">Skip to the list of services</a>
 
-<p class="preview">Design preview, not the official Omega Cloud site</p>
 <header class="top">
   <a class="brand" href="#top" aria-label="Omega Cloud, back to the top">
     <svg viewBox="258 228 564 613" aria-hidden="true"><rect x="283" y="253" width="514" height="563" rx="80" fill="none" stroke="#fff" stroke-width="50"/><path d="M540 400 307 610v104zM540 400l233 210v104z" fill="#02B035"/></svg>
@@ -384,7 +376,8 @@ const TITLES = [
 ];
 const STOPS = ['Intro','Cloud servers','Web hosting','Private cloud','Data centers','On-premises','AI-native'];
 
-let quality=0,slow=0; // quality 1 = lighter drawing, chosen by itself on slow devices
+let quality=0,pace=.016,calmUntil=0; // quality 1 and 2 = fewer lights and wider strips, chosen by itself on slow devices. The picture stays sharp
+const phone=()=>tall&&W<=520;
 let dpr=1,W,H,cx,hy,f,eye,D,tall,rise,short,titles=[],items=[];
 let camX=0,camY=0,camZ=0,vx=0,vy=0;
 let sx=0,sy=0,tx=0,ty=0,intro=calm.matches?0:1,touched=false;
@@ -507,27 +500,40 @@ const glow=Object.fromEntries(Object.values(LIGHTS).map(c=>{ const k=document.cr
 const mip=(set,h)=>{ let i=0; while(i<set.length-1&&set[i].height>h*2.4) i++; return set[i]; };
 
 /* a picture on a wall that runs away from you: one thin upright slice at a time */
+/* One upright strip of a wall, leaned over to follow the wall's own slant. Strips sit on whole pixels, so there are
+   no seams and no steps along the edges, and they can be wide, which keeps the number of drawing calls low. */
+function strip(tex,u,uw,q,e,x,y0,y1,k){
+  const zq=k/(q-vx), ze=k/(e-vx), a=1/zq, b=1/ze, m=(a+b)/2, lean=f*(camY-(y0+y1)/2)*(b-a)/(e-q), c=(q+e)/2;
+  g.setTransform(dpr,lean*dpr,0,dpr,0,-lean*c*dpr); g.drawImage(tex,u,0,uw,tex.height,q,vy+f*(camY-y1)*m,e-q,f*(y1-y0)*m); }
+/* The same picture, two or four times narrower, for strips that look along the wall. Without it, fine detail turns to grain */
+function lean(tex,ratio){ const n=ratio>3?2:ratio>1.5?1:0; if(!n||tex.width<16) return tex; const all=tex.thin||(tex.thin=[]);
+  if(!all[n]){ const c=all[n]=document.createElement('canvas'), from=n>1?lean(tex,2):tex; c.width=Math.ceil(tex.width/(1<<n)); c.height=tex.height; const x=c.getContext('2d'); x.imageSmoothingQuality='high'; x.drawImage(from,0,0,c.width,c.height); }
+  return all[n]; }
+const upright=()=>g.setTransform(dpr,0,0,dpr,0,0), snapPx=v=>Math.round(v*dpr)/dpr;
+const stripStep=n=>Math.max(1,Math.round(quality?n*2:n))/dpr; // n = device pixels
 function wall(x,y0,y1,z0,z1,set){
-  if(z1<=NEAR) return; const n0=Math.max(z0,NEAR), a=px(x,n0), b=px(x,z1), lo=Math.max(Math.min(a,b),0), hi=Math.min(Math.max(a,b),W);
+  if(z1<=NEAR) return; const n0=Math.max(z0,NEAR), a=px(x,n0), b=px(x,z1), lo=snapPx(Math.max(Math.min(a,b),0)), hi=snapPx(Math.min(Math.max(a,b),W));
   if(hi<=lo) return;
-  const k=f*(x-camX), hh=f*(y1-y0), tex=mip(set,hh/((n0+z1)/2)*dpr), tw=tex.width, th=tex.height, step=hi-lo>3?(quality?2:tall?.5:1):Math.max(.5,(hi-lo)/3);
-  for(let s=lo;s<hi;s+=step){ const e=Math.min(hi,s+step), zs=k/(s-vx), ze=k/(e-vx), zm=(zs+ze)/2;
+  const k=f*(x-camX), hh=f*(y1-y0), tex=mip(set,hh/((n0+z1)/2)*dpr), tw=tex.width, step=stripStep(2);
+  for(let q=lo;q<hi;q+=step){ const e=Math.min(hi,q+step), zs=k/(q-vx), ze=k/(e-vx);
     let u0=(Math.min(zs,ze)-z0)/(z1-z0)*tw, u1=(Math.max(zs,ze)-z0)/(z1-z0)*tw; u0=clamp(u0,0,tw-.6); u1=clamp(u1,u0+.5,tw);
-    g.drawImage(tex,u0,0,u1-u0,th,s,py(y1,zm),e-s+.6,hh/zm); }
+    const c=lean(tex,(u1-u0)/((e-q)*dpr)), r=c.width/tw; strip(c,u0*r,(u1-u0)*r,q,e,x,y0,y1,k); }
+  upright();
   if(!set.bare){ g.lineWidth=tall?1.8:1.4; g.strokeStyle='#30353A'; g.beginPath(); g.moveTo(a,py(y1,n0));g.lineTo(b,py(y1,z1)); g.moveTo(a,py(y0,n0));g.lineTo(b,py(y0,z1)); g.stroke(); }
   veil(()=>{ g.moveTo(a,py(y0,n0)+1);g.lineTo(a,py(y1,n0)-1);g.lineTo(b,py(y1,z1)-1);g.lineTo(b,py(y0,z1)+1); },(n0+z1)/2);
 }
 function veil(path,z){ const k=fogK(z); if(k){ g.fillStyle=`rgba(255,255,255,${k})`; g.beginPath(); path(); g.fill(); } }
 function endPanel(x0,x1,y0,y1,z){ if(z<NEAR) return; const a=px(x0,z),b=py(y1,z),w=px(x1,z)-a,h=py(y0,z)-b; if(a>W||a+w<0) return;
   g.drawImage(mip(panelArt,h*dpr),a,b,w,h); veil(()=>g.rect(a-.5,b-.5,w+1,h+1),z); }
-function rack(s,a,b,y1,z,len,kind,first,t){
+function rack(s,a,b,y1,z,len,kind,first,t,gap=0){ // gap = floor behind this rack, up to the next group
   const x0=s<0?-b:a,x1=s<0?-a:b,x=s*a;
-  for(let i=0;i<4;i++) if(z+len>NEAR){ const q0=Math.max(z,NEAR),in0=a-.13+i*.033; g.fillStyle=`rgba(0,0,0,${.05*(1-fogK(z))})`; g.beginPath(); g.moveTo(px(s*in0,q0),py(0,q0));g.lineTo(px(x,q0),py(0,q0));g.lineTo(px(x,z+len),py(0,z+len));g.lineTo(px(s*in0,z+len),py(0,z+len));g.fill(); }
+  for(let i=0;i<4;i++) if(z+len+gap>NEAR){ const q0=Math.max(z,NEAR), q1=z+len+gap, in0=a-.13+i*.033; g.fillStyle=`rgba(0,0,0,${.05*(1-fogK(z))})`; g.beginPath(); g.moveTo(px(s*in0,q0),py(0,q0));g.lineTo(px(x,q0),py(0,q0));g.lineTo(px(x,q1),py(0,q1));g.lineTo(px(s*in0,q1),py(0,q1));g.fill(); }
+  if(gap) flat(x0,x1,0,z+len,z+len+gap,'#B9BDC0');
   if(y1<camY){ flat(x0,x1,y1,z,z+len,'#7C848A'); const m=(x1-x0)*.16; flat(x0+m,x1-m,y1,z+len*.16,z+len*.84,'#2A2E32'); for(let i=0;i<4;i++) flat(x0+m*1.4,x1-m*1.4,y1,z+len*(.22+i*.15),z+len*(.29+i*.15),'#565E64'); }
   wall(x,0,y1,z,z+len,RACKS[kind].art);
   if(z>NEAR&&z<6.5){ const hide=fogK(z); g.globalAlpha=1-hide;
     for(const [u,v,c,rate,ph] of RACKS[kind].leds){ if(rate&&Math.sin(t*rate*2.1+ph*7+z*0+kind)+Math.sin(t*rate*3.7+ph)<-.25) continue;
-      const q=z+u*len, X=px(x,q); if(X<0||X>W) continue; const r=.0135*f/q; if(r*dpr<(quality?1.5:1)) continue; g.drawImage(glow[c],X-r*.62,py(v*y1,q)-r,r*1.24,r*2); }
+      const q=z+u*len, X=px(x,q); if(X<0||X>W) continue; const r=.0135*f/q; if(r*dpr<(quality?1.8:phone()?1.4:1)) continue; g.drawImage(glow[c],X-r*.62,py(v*y1,q)-r,r*1.24,r*2); }
     g.globalAlpha=1; }
   if(first) endPanel(x0,x1,0,y1,z);
 }
@@ -612,14 +618,19 @@ function site(k,s,a,b,y0,y1,z,t){
 }
 
 /* ===== Photo-real scenery: path-traced pictures and short films, loaded as the visitor gets near ===== */
-const FILMS={"ai/gpu_t":{"fw":425,"fh":361,"cols":9,"frames":44,"fps":10,"fade":5,"shadow":1,"ppm":166,"ax":143.0,"ay":273.7},"ai/gpu_w":{"fw":586,"fh":447,"cols":6,"frames":44,"fps":10,"fade":5,"shadow":1,"ppm":230,"ax":196.0,"ay":397.5},"ai/hose_t":{"fw":218,"fh":304,"cols":17,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":155,"ax":130.0,"ay":262.2},"ai/hose_w":{"fw":314,"fh":387,"cols":12,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":215,"ax":191.9,"ay":359.2},"ai/ops_t":{"fw":368,"fh":274,"cols":10,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":115,"ax":92.5,"ay":179.2},"ai/ops_w":{"fw":512,"fh":291,"cols":7,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":160,"ax":129.0,"ay":238.0},"ai/pair_t":{"fw":180,"fh":178,"cols":21,"frames":36,"fps":10,"fade":5,"shadow":1,"ppm":90,"ax":75.0,"ay":164.5},"ai/pair_w":{"fw":248,"fh":237,"cols":15,"frames":36,"fps":10,"fade":5,"shadow":1,"ppm":125,"ax":103.0,"ay":228.8},"ai/tablet_t":{"fw":98,"fh":177,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":97,"ax":59.7,"ay":166.3},"ai/tablet_w":{"fw":137,"fh":240,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":135,"ax":83.6,"ay":232.5},"premises/cable_t":{"fw":157,"fh":171,"cols":24,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":119,"ax":97.0,"ay":141.5},"premises/cable_w":{"fw":223,"fh":206,"cols":17,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":165,"ax":141.2,"ay":187.2},"premises/check_t":{"fw":97,"fh":178,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":94,"ax":57.9,"ay":167.3},"premises/check_w":{"fw":133,"fh":241,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":130,"ax":80.1,"ay":232.5},"premises/config_t":{"fw":235,"fh":227,"cols":16,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":119,"ax":84.1,"ay":204.2},"premises/config_w":{"fw":324,"fh":300,"cols":12,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":165,"ax":114.5,"ay":285.2},"premises/rack_t":{"fw":229,"fh":346,"cols":17,"frames":46,"fps":10,"fade":5,"shadow":1,"ppm":166,"ax":142.0,"ay":298.7},"premises/rack_w":{"fw":328,"fh":438,"cols":11,"frames":46,"fps":10,"fade":5,"shadow":1,"ppm":230,"ax":208.9,"ay":407.5},"premises/stack_t":{"fw":210,"fh":129,"cols":2,"frames":1,"fps":10,"fade":0,"shadow":1,"ppm":108,"ax":88.2,"ay":109.6},"premises/stack_w":{"fw":290,"fh":156,"cols":2,"frames":1,"fps":10,"fade":0,"shadow":1,"ppm":150,"ax":122.0,"ay":143.0},"premises/unpack_t":{"fw":428,"fh":371,"cols":9,"frames":48,"fps":10,"fade":5,"shadow":1,"ppm":166,"ax":162.6,"ay":280.7},"premises/unpack_w":{"fw":594,"fh":457,"cols":6,"frames":48,"fps":10,"fade":5,"shadow":1,"ppm":230,"ax":226.0,"ay":404.5},"premises/walkfar_t":{"fw":128,"fh":215,"cols":15,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":94,"ax":42.7,"ay":175.0},"premises/walkfar_w":{"fw":179,"fh":257,"cols":15,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":130,"ax":59.5,"ay":235.0},"premises/walknear_t":{"fw":303,"fh":444,"cols":12,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":155,"ax":84.3,"ay":297.0},"premises/walknear_w":{"fw":422,"fh":466,"cols":9,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":215,"ax":117.3,"ay":385.0},"private/cabinets":{"w":3.6,"z0":-0.02,"z1":2.32,"leds":[[0.6482,0.322,"a",0.8],[0.4221,1.377,"a",4.48],[0.8149,1.102,"b",0],[0.9221,1.227,"a",3.09],[0.8149,1.236,"b",0],[0.8149,1.769,"b",0],[0.8149,1.566,"a",0.8],[0.3149,0.88,"b",0],[0.0744,1.316,"a",4.14],[0.6482,0.144,"a",0.8],[0.4815,1.033,"a",0.8],[0.3149,1.458,"b",0],[0.8887,1.271,"a",5.15],[0.4815,0.791,"b",0],[0.3839,1.36,"a",5.9],[0.1482,0.613,"b",0],[0.9815,1.769,"b",0],[0.6482,1.813,"b",0],[0.9815,0.722,"a",0.8],[0.2937,1.227,"a",3.9],[0.4815,1.191,"b",0],[0.9815,0.569,"b",0],[0.8149,0.302,"b",0],[0.6482,1.769,"b",0],[0.3149,0.569,"b",0],[0.9815,1.566,"a",0.8],[0.4815,0.613,"b",0],[0.3149,1.147,"b",0],[0.1482,0.836,"b",0],[0.1482,1.191,"b",0],[0.1482,0.747,"b",0],[0.4815,0.747,"b",0],[0.2507,1.243,"a",3.3],[0.6482,0.969,"b",0],[0.9815,0.969,"b",0],[0.9364,1.227,"a",6.14],[0.6482,0.722,"a",0.8],[0.4815,1.458,"b",0],[0.4815,1.813,"b",0],[0.9815,1.369,"b",0],[0.7889,1.316,"a",7.46],[0.8149,0.836,"b",0],[0.5888,1.288,"a",7.19],[0.6482,0.569,"b",0],[0.2746,1.271,"a",9.03],[0.3149,0.524,"b",0],[0.6482,1.566,"a",0.8],[0.8149,0.569,"b",0],[0.7176,0.972,"g",6.58],[0.6414,0.172,"g",2.35],[0.046,1.457,"g",5.25],[0.1112,1.541,"g",5.86],[0.1482,0.959,"g",0],[0.6112,0.35,"g",5.88],[0.3149,0.435,"g",0],[0.605,1.457,"g",5.88],[0.3081,0.146,"g",6.83],[0.7481,1.191,"g",1.68],[0.5578,0.835,"g",3.81],[0.1482,1.236,"g",0],[0.7126,1.146,"g",4.78],[0.4815,1.769,"g",0],[0.2599,0.48,"g",2.39],[0.2244,1.413,"g",2.03],[0.4699,1.332,"g",5.72],[0.1366,1.332,"g",3.54],[0.0814,1.235,"g",3.0],[0.6222,1.271,"g",5.82],[0.7008,0.613,"g",2.75],[0.7717,1.769,"g",6.01],[0.2554,1.227,"g",4.15],[0.1414,1.683,"g",5.5],[0.5811,0.661,"g",3.57],[0.8843,1.683,"g",3.98],[0.6414,0.661,"g",5.35],[0.7459,1.36,"g",9.44],[0.4029,0.568,"g",2.09],[0.1414,0.475,"g",5.52],[0.1112,1.63,"g",6.37],[0.2008,0.568,"g",5.62],[0.4029,0.302,"g",2.54],[0.9815,1.813,"g",0],[0.1482,1.458,"g",0],[0.7363,1.316,"g",5.55],[0.4029,1.858,"g",5.08],[0.7362,1.146,"g",3.08],[0.0814,1.191,"g",4.13],[0.7176,0.705,"g",6.39],[0.2599,0.968,"g",2.66],[0.2478,1.63,"g",5.84],[0.5983,1.227,"g",6.22],[0.8911,1.502,"g",6.3],[0.0814,1.858,"g",5.71],[0.9815,0.248,"g",0],[0.3081,0.323,"g",5.11],[0.4446,0.234,"g",4.73],[0.4147,0.568,"g",3.59],[0.551,0.723,"g",5.77],[0.7176,1.594,"g",4.74],[0.2126,0.968,"g",5.07],[0.8149,0.613,"g",0],[0.3911,0.835,"g",4.28],[0.8843,1.061,"g",4.08],[0.8675,1.146,"g",3.29],[0.8149,0.347,"g",0],[0.1168,1.813,"g",2.34],[0.4815,1.048,"g",0],[0.7411,1.36,"g",6.49],[0.551,0.697,"g",2.51],[0.4815,1.502,"g",0],[0.2176,0.297,"g",3.78],[0.2008,1.413,"g",4.32],[0.8149,1.67,"g",0],[0.551,1.541,"g",5.03],[0.1414,0.946,"g",4.51],[0.1112,0.919,"g",1.97],[0.2316,1.243,"g",3.64],[0.2779,1.541,"g",1.41],[0.8791,1.243,"g",9.68],[0.0814,0.835,"g",5.95],[0.3843,0.208,"g",5.86],[0.8843,0.172,"g",4.96],[0.2717,1.769,"g",3.8],[0.7478,1.63,"g",2.08],[0.7008,1.769,"g",3.82],[0.2599,0.524,"g",4.24],[0.4747,0.501,"g",5.11],[0.051,0.705,"g",3.48],[0.8911,0.48,"g",5.84],[0.0932,0.613,"g",2.49],[0.551,0.297,"g",2.69],[0.2268,1.227,"g",9.44],[0.605,0.435,"g",4.25],[0.0342,1.146,"g",5.19],[0.9265,0.88,"g",4.34],[0.5811,0.172,"g",1.49],[0.7244,1.502,"g",3.5],[0.8149,0.692,"g",0],[0.9383,0.968,"g",5.16],[0.3843,0.119,"g",4.7],[0.6482,0.248,"g",0],[0.2176,0.172,"g",2.16],[0.0696,0.568,"g",3.45],[0.6168,0.88,"g",2.73],[0.3743,1.377,"g",8.22],[0.4446,0.261,"g",5.13],[0.8843,1.594,"g",6.39],[0.551,1.008,"g",1.13],[0.9265,1.769,"g",6.18],[0.8843,0.146,"g",5.61],[0.4815,0.836,"g",0],[0.9747,1.541,"g",2.91],[0.046,1.769,"g",5.82],[0.8743,1.243,"g",6.24],[0.3843,0.652,"g",2.02],[0.9815,1.147,"g",0]]},"private/end_t":{"x0":1.75,"x1":2.85,"z0":0.0252,"z1":2.36},"private/end_w":{"x0":1.75,"x1":2.85,"z0":0.0267,"z1":2.2267},"private/front_t":{"x0":-0.05,"x1":3.6196,"z0":-0.0052,"z1":2.2383},"private/front_w":{"x0":-0.05,"x1":3.6136,"z0":-0.0036,"z1":2.2206},"private/guard_t":{"fw":126,"fh":344,"cols":30,"frames":36,"fps":10,"fade":0,"ppm":165,"ax":61.5,"ay":302.8},"private/guard_w":{"fw":170,"fh":439,"cols":22,"frames":36,"fps":10,"fade":0,"ppm":225,"ax":82.5,"ay":417.0},"private/leaf_t":{"x0":0.087,"x1":1.2043,"z0":0.0122,"z1":2.1078},"private/leaf_w":{"x0":0.0909,"x1":1.2,"z0":0.0085,"z1":2.0933},"private/walker_t":{"fw":185,"fh":371,"cols":21,"frames":131,"fps":12,"ppm":165,"ax":111.5,"ay":321.5,"yr":2.8871,"badge":34,"turn":46,"go":63,"track":[[2.915,-0.71],[2.792,-0.71],[2.665,-0.71],[2.555,-0.71],[2.453,-0.71],[2.349,-0.71],[2.226,-0.71],[2.095,-0.71],[1.975,-0.71],[1.857,-0.71],[1.75,-0.71],[1.633,-0.71],[1.5,-0.71],[1.37,-0.709],[1.249,-0.703],[1.138,-0.693],[1.036,-0.677],[0.938,-0.654],[0.833,-0.622],[0.73,-0.582],[0.681,-0.56],[0.64,-0.539],[0.602,-0.518],[0.572,-0.5],[0.552,-0.489],[0.537,-0.48],[0.527,-0.474],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.544,-0.404],[0.544,-0.387],[0.544,-0.357],[0.544,-0.314],[0.544,-0.254],[0.544,-0.18],[0.544,-0.082],[0.544,0.022],[0.544,0.118],[0.544,0.233],[0.544,0.343],[0.544,0.465],[0.544,0.602],[0.546,0.725],[0.549,0.848],[0.554,0.957],[0.561,1.057],[0.571,1.164],[0.585,1.29],[0.602,1.419],[0.619,1.534],[0.636,1.64],[0.654,1.753],[0.671,1.864],[0.691,1.988],[0.712,2.124],[0.731,2.244],[0.75,2.362],[0.767,2.468],[0.782,2.566],[0.8,2.676],[0.82,2.804],[0.84,2.93],[0.858,3.043],[0.874,3.148],[0.892,3.261],[0.908,3.374],[0.925,3.502],[0.939,3.633],[0.951,3.76],[0.959,3.874],[0.964,3.979],[0.967,4.079],[0.97,4.194],[0.971,4.325],[0.971,4.451],[0.971,4.563],[0.971,4.678],[0.971,4.785],[0.971,4.901],[0.971,5.034],[0.971,5.158],[0.971,5.288],[0.971,5.401],[1.003,5.5],[1.084,5.56],[1.199,5.592],[1.328,5.607],[1.453,5.614],[1.563,5.618],[1.678,5.621],[1.786,5.623],[1.905,5.624],[2.041,5.626],[2.164,5.626],[2.291,5.627],[2.401,5.627],[2.503,5.628]]},"private/walker_w":{"fw":247,"fh":460,"cols":15,"frames":141,"fps":12,"ppm":225,"ax":148.5,"ay":434.5,"yr":3.8027,"badge":34,"turn":46,"go":63,"track":[[2.915,-0.71],[2.792,-0.71],[2.665,-0.71],[2.555,-0.71],[2.453,-0.71],[2.349,-0.71],[2.226,-0.71],[2.095,-0.71],[1.975,-0.71],[1.857,-0.71],[1.75,-0.71],[1.633,-0.71],[1.5,-0.71],[1.37,-0.709],[1.249,-0.703],[1.138,-0.693],[1.036,-0.677],[0.938,-0.654],[0.833,-0.622],[0.73,-0.582],[0.681,-0.56],[0.64,-0.539],[0.602,-0.518],[0.572,-0.5],[0.552,-0.489],[0.537,-0.48],[0.527,-0.474],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.544,-0.404],[0.544,-0.387],[0.544,-0.357],[0.544,-0.314],[0.544,-0.254],[0.544,-0.18],[0.544,-0.082],[0.544,0.022],[0.544,0.118],[0.544,0.233],[0.544,0.343],[0.544,0.465],[0.544,0.602],[0.546,0.725],[0.549,0.848],[0.554,0.957],[0.561,1.057],[0.571,1.164],[0.585,1.29],[0.602,1.419],[0.619,1.534],[0.636,1.64],[0.654,1.753],[0.671,1.864],[0.691,1.988],[0.712,2.124],[0.731,2.244],[0.75,2.362],[0.767,2.468],[0.782,2.566],[0.8,2.676],[0.82,2.804],[0.84,2.93],[0.858,3.043],[0.874,3.148],[0.892,3.261],[0.908,3.374],[0.925,3.502],[0.939,3.633],[0.951,3.76],[0.959,3.874],[0.964,3.979],[0.967,4.079],[0.97,4.194],[0.971,4.325],[0.971,4.451],[0.971,4.563],[0.971,4.678],[0.971,4.785],[0.971,4.901],[0.971,5.034],[0.971,5.158],[0.971,5.288],[0.971,5.401],[0.971,5.505],[0.971,5.606],[0.971,5.725],[0.971,5.855],[0.971,5.98],[0.971,6.09],[0.971,6.205],[0.971,6.313],[0.971,6.432],[0.971,6.568],[0.989,6.69],[1.086,6.772],[1.195,6.795],[1.296,6.805],[1.4,6.812],[1.522,6.817],[1.653,6.821],[1.774,6.823],[1.882,6.824],[1.997,6.825],[2.107,6.826],[2.228,6.827],[2.366,6.827],[2.489,6.828]]}}; // sizes and anchors, written by the render scripts
+const FILMS={"ai/gpu_t":{"fw":425,"fh":361,"cols":9,"frames":44,"fps":10,"fade":5,"shadow":1,"ppm":166,"ax":143.0,"ay":273.7,"rows":5,"small":1},"ai/gpu_w":{"fw":586,"fh":447,"cols":6,"frames":44,"fps":10,"fade":5,"shadow":1,"ppm":230,"ax":196.0,"ay":397.5,"rows":8},"ai/hose_t":{"fw":218,"fh":304,"cols":17,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":155,"ax":130.0,"ay":262.2,"rows":3,"small":1},"ai/hose_w":{"fw":314,"fh":387,"cols":12,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":215,"ax":191.9,"ay":359.2,"rows":4},"ai/ops_t":{"fw":368,"fh":274,"cols":10,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":115,"ax":92.5,"ay":179.2,"rows":3,"small":1},"ai/ops_w":{"fw":512,"fh":291,"cols":7,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":160,"ax":129.0,"ay":238.0,"rows":5},"ai/pair_t":{"fw":180,"fh":178,"cols":21,"frames":36,"fps":10,"fade":5,"shadow":1,"ppm":90,"ax":75.0,"ay":164.5,"rows":2,"small":1},"ai/pair_w":{"fw":248,"fh":237,"cols":15,"frames":36,"fps":10,"fade":5,"shadow":1,"ppm":125,"ax":103.0,"ay":228.8,"rows":3},"ai/tablet_t":{"fw":98,"fh":177,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":97,"ax":59.7,"ay":166.3,"rows":1},"ai/tablet_w":{"fw":137,"fh":240,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":135,"ax":83.6,"ay":232.5,"rows":1},"premises/cable_t":{"fw":157,"fh":171,"cols":24,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":119,"ax":97.0,"ay":141.5,"rows":2,"small":1},"premises/cable_w":{"fw":223,"fh":206,"cols":17,"frames":40,"fps":10,"fade":5,"shadow":1,"ppm":165,"ax":141.2,"ay":187.2,"rows":3},"premises/check_t":{"fw":97,"fh":178,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":94,"ax":57.9,"ay":167.3,"rows":1},"premises/check_w":{"fw":133,"fh":241,"cols":27,"frames":26,"fps":10,"fade":5,"shadow":1,"ppm":130,"ax":80.1,"ay":232.5,"rows":1},"premises/config_t":{"fw":235,"fh":227,"cols":16,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":119,"ax":84.1,"ay":204.2,"rows":2,"small":1},"premises/config_w":{"fw":324,"fh":300,"cols":12,"frames":28,"fps":10,"fade":5,"shadow":1,"ppm":165,"ax":114.5,"ay":285.2,"rows":3},"premises/rack_t":{"fw":229,"fh":346,"cols":17,"frames":46,"fps":10,"fade":5,"shadow":1,"ppm":166,"ax":142.0,"ay":298.7,"rows":3,"small":1},"premises/rack_w":{"fw":328,"fh":438,"cols":11,"frames":46,"fps":10,"fade":5,"shadow":1,"ppm":230,"ax":208.9,"ay":407.5,"rows":5},"premises/stack_t":{"fw":210,"fh":129,"cols":2,"frames":1,"fps":10,"fade":0,"shadow":1,"ppm":108,"ax":88.2,"ay":109.6,"rows":1},"premises/stack_w":{"fw":290,"fh":156,"cols":2,"frames":1,"fps":10,"fade":0,"shadow":1,"ppm":150,"ax":122.0,"ay":143.0,"rows":1},"premises/unpack_t":{"fw":428,"fh":371,"cols":9,"frames":48,"fps":10,"fade":5,"shadow":1,"ppm":166,"ax":162.6,"ay":280.7,"rows":6,"small":1},"premises/unpack_w":{"fw":594,"fh":457,"cols":6,"frames":48,"fps":10,"fade":5,"shadow":1,"ppm":230,"ax":226.0,"ay":404.5,"rows":9},"premises/walkfar_t":{"fw":128,"fh":215,"cols":15,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":94,"ax":42.7,"ay":175.0,"rows":1},"premises/walkfar_w":{"fw":179,"fh":257,"cols":15,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":130,"ax":59.5,"ay":235.0,"rows":1},"premises/walknear_t":{"fw":303,"fh":444,"cols":12,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":155,"ax":84.3,"ay":297.0,"rows":2,"small":1},"premises/walknear_w":{"fw":422,"fh":466,"cols":9,"frames":14,"fps":12,"fade":0,"shadow":1,"ppm":215,"ax":117.3,"ay":385.0,"rows":2},"private/cabinets":{"w":3.6,"z0":-0.02,"z1":2.32,"leds":[[0.6482,0.322,"a",0.8],[0.4221,1.377,"a",4.48],[0.8149,1.102,"b",0],[0.9221,1.227,"a",3.09],[0.8149,1.236,"b",0],[0.8149,1.769,"b",0],[0.8149,1.566,"a",0.8],[0.3149,0.88,"b",0],[0.0744,1.316,"a",4.14],[0.6482,0.144,"a",0.8],[0.4815,1.033,"a",0.8],[0.3149,1.458,"b",0],[0.8887,1.271,"a",5.15],[0.4815,0.791,"b",0],[0.3839,1.36,"a",5.9],[0.1482,0.613,"b",0],[0.9815,1.769,"b",0],[0.6482,1.813,"b",0],[0.9815,0.722,"a",0.8],[0.2937,1.227,"a",3.9],[0.4815,1.191,"b",0],[0.9815,0.569,"b",0],[0.8149,0.302,"b",0],[0.6482,1.769,"b",0],[0.3149,0.569,"b",0],[0.9815,1.566,"a",0.8],[0.4815,0.613,"b",0],[0.3149,1.147,"b",0],[0.1482,0.836,"b",0],[0.1482,1.191,"b",0],[0.1482,0.747,"b",0],[0.4815,0.747,"b",0],[0.2507,1.243,"a",3.3],[0.6482,0.969,"b",0],[0.9815,0.969,"b",0],[0.9364,1.227,"a",6.14],[0.6482,0.722,"a",0.8],[0.4815,1.458,"b",0],[0.4815,1.813,"b",0],[0.9815,1.369,"b",0],[0.7889,1.316,"a",7.46],[0.8149,0.836,"b",0],[0.5888,1.288,"a",7.19],[0.6482,0.569,"b",0],[0.2746,1.271,"a",9.03],[0.3149,0.524,"b",0],[0.6482,1.566,"a",0.8],[0.8149,0.569,"b",0],[0.7176,0.972,"g",6.58],[0.6414,0.172,"g",2.35],[0.046,1.457,"g",5.25],[0.1112,1.541,"g",5.86],[0.1482,0.959,"g",0],[0.6112,0.35,"g",5.88],[0.3149,0.435,"g",0],[0.605,1.457,"g",5.88],[0.3081,0.146,"g",6.83],[0.7481,1.191,"g",1.68],[0.5578,0.835,"g",3.81],[0.1482,1.236,"g",0],[0.7126,1.146,"g",4.78],[0.4815,1.769,"g",0],[0.2599,0.48,"g",2.39],[0.2244,1.413,"g",2.03],[0.4699,1.332,"g",5.72],[0.1366,1.332,"g",3.54],[0.0814,1.235,"g",3.0],[0.6222,1.271,"g",5.82],[0.7008,0.613,"g",2.75],[0.7717,1.769,"g",6.01],[0.2554,1.227,"g",4.15],[0.1414,1.683,"g",5.5],[0.5811,0.661,"g",3.57],[0.8843,1.683,"g",3.98],[0.6414,0.661,"g",5.35],[0.7459,1.36,"g",9.44],[0.4029,0.568,"g",2.09],[0.1414,0.475,"g",5.52],[0.1112,1.63,"g",6.37],[0.2008,0.568,"g",5.62],[0.4029,0.302,"g",2.54],[0.9815,1.813,"g",0],[0.1482,1.458,"g",0],[0.7363,1.316,"g",5.55],[0.4029,1.858,"g",5.08],[0.7362,1.146,"g",3.08],[0.0814,1.191,"g",4.13],[0.7176,0.705,"g",6.39],[0.2599,0.968,"g",2.66],[0.2478,1.63,"g",5.84],[0.5983,1.227,"g",6.22],[0.8911,1.502,"g",6.3],[0.0814,1.858,"g",5.71],[0.9815,0.248,"g",0],[0.3081,0.323,"g",5.11],[0.4446,0.234,"g",4.73],[0.4147,0.568,"g",3.59],[0.551,0.723,"g",5.77],[0.7176,1.594,"g",4.74],[0.2126,0.968,"g",5.07],[0.8149,0.613,"g",0],[0.3911,0.835,"g",4.28],[0.8843,1.061,"g",4.08],[0.8675,1.146,"g",3.29],[0.8149,0.347,"g",0],[0.1168,1.813,"g",2.34],[0.4815,1.048,"g",0],[0.7411,1.36,"g",6.49],[0.551,0.697,"g",2.51],[0.4815,1.502,"g",0],[0.2176,0.297,"g",3.78],[0.2008,1.413,"g",4.32],[0.8149,1.67,"g",0],[0.551,1.541,"g",5.03],[0.1414,0.946,"g",4.51],[0.1112,0.919,"g",1.97],[0.2316,1.243,"g",3.64],[0.2779,1.541,"g",1.41],[0.8791,1.243,"g",9.68],[0.0814,0.835,"g",5.95],[0.3843,0.208,"g",5.86],[0.8843,0.172,"g",4.96],[0.2717,1.769,"g",3.8],[0.7478,1.63,"g",2.08],[0.7008,1.769,"g",3.82],[0.2599,0.524,"g",4.24],[0.4747,0.501,"g",5.11],[0.051,0.705,"g",3.48],[0.8911,0.48,"g",5.84],[0.0932,0.613,"g",2.49],[0.551,0.297,"g",2.69],[0.2268,1.227,"g",9.44],[0.605,0.435,"g",4.25],[0.0342,1.146,"g",5.19],[0.9265,0.88,"g",4.34],[0.5811,0.172,"g",1.49],[0.7244,1.502,"g",3.5],[0.8149,0.692,"g",0],[0.9383,0.968,"g",5.16],[0.3843,0.119,"g",4.7],[0.6482,0.248,"g",0],[0.2176,0.172,"g",2.16],[0.0696,0.568,"g",3.45],[0.6168,0.88,"g",2.73],[0.3743,1.377,"g",8.22],[0.4446,0.261,"g",5.13],[0.8843,1.594,"g",6.39],[0.551,1.008,"g",1.13],[0.9265,1.769,"g",6.18],[0.8843,0.146,"g",5.61],[0.4815,0.836,"g",0],[0.9747,1.541,"g",2.91],[0.046,1.769,"g",5.82],[0.8743,1.243,"g",6.24],[0.3843,0.652,"g",2.02],[0.9815,1.147,"g",0]]},"private/end_t":{"x0":1.75,"x1":2.85,"z0":0.0252,"z1":2.36},"private/end_w":{"x0":1.75,"x1":2.85,"z0":0.0267,"z1":2.2267},"private/front_t":{"x0":-0.05,"x1":3.6196,"z0":-0.0052,"z1":2.2383},"private/front_w":{"x0":-0.05,"x1":3.6136,"z0":-0.0036,"z1":2.2206},"private/guard_t":{"fw":126,"fh":344,"cols":30,"frames":36,"fps":10,"fade":0,"ppm":165,"ax":61.5,"ay":302.8,"rows":2,"small":1},"private/guard_w":{"fw":170,"fh":439,"cols":22,"frames":36,"fps":10,"fade":0,"ppm":225,"ax":82.5,"ay":417.0,"rows":2},"private/leaf_t":{"x0":0.087,"x1":1.2043,"z0":0.0122,"z1":2.1078},"private/leaf_w":{"x0":0.0909,"x1":1.2,"z0":0.0085,"z1":2.0933},"private/walker_t":{"fw":185,"fh":371,"cols":21,"frames":131,"fps":12,"ppm":165,"ax":111.5,"ay":321.5,"yr":2.8871,"badge":34,"turn":46,"go":63,"track":[[2.915,-0.71],[2.792,-0.71],[2.665,-0.71],[2.555,-0.71],[2.453,-0.71],[2.349,-0.71],[2.226,-0.71],[2.095,-0.71],[1.975,-0.71],[1.857,-0.71],[1.75,-0.71],[1.633,-0.71],[1.5,-0.71],[1.37,-0.709],[1.249,-0.703],[1.138,-0.693],[1.036,-0.677],[0.938,-0.654],[0.833,-0.622],[0.73,-0.582],[0.681,-0.56],[0.64,-0.539],[0.602,-0.518],[0.572,-0.5],[0.552,-0.489],[0.537,-0.48],[0.527,-0.474],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.544,-0.404],[0.544,-0.387],[0.544,-0.357],[0.544,-0.314],[0.544,-0.254],[0.544,-0.18],[0.544,-0.082],[0.544,0.022],[0.544,0.118],[0.544,0.233],[0.544,0.343],[0.544,0.465],[0.544,0.602],[0.546,0.725],[0.549,0.848],[0.554,0.957],[0.561,1.057],[0.571,1.164],[0.585,1.29],[0.602,1.419],[0.619,1.534],[0.636,1.64],[0.654,1.753],[0.671,1.864],[0.691,1.988],[0.712,2.124],[0.731,2.244],[0.75,2.362],[0.767,2.468],[0.782,2.566],[0.8,2.676],[0.82,2.804],[0.84,2.93],[0.858,3.043],[0.874,3.148],[0.892,3.261],[0.908,3.374],[0.925,3.502],[0.939,3.633],[0.951,3.76],[0.959,3.874],[0.964,3.979],[0.967,4.079],[0.97,4.194],[0.971,4.325],[0.971,4.451],[0.971,4.563],[0.971,4.678],[0.971,4.785],[0.971,4.901],[0.971,5.034],[0.971,5.158],[0.971,5.288],[0.971,5.401],[1.003,5.5],[1.084,5.56],[1.199,5.592],[1.328,5.607],[1.453,5.614],[1.563,5.618],[1.678,5.621],[1.786,5.623],[1.905,5.624],[2.041,5.626],[2.164,5.626],[2.291,5.627],[2.401,5.627],[2.503,5.628]],"rows":7,"small":1},"private/walker_w":{"fw":247,"fh":460,"cols":15,"frames":141,"fps":12,"ppm":225,"ax":148.5,"ay":434.5,"yr":3.8027,"badge":34,"turn":46,"go":63,"track":[[2.915,-0.71],[2.792,-0.71],[2.665,-0.71],[2.555,-0.71],[2.453,-0.71],[2.349,-0.71],[2.226,-0.71],[2.095,-0.71],[1.975,-0.71],[1.857,-0.71],[1.75,-0.71],[1.633,-0.71],[1.5,-0.71],[1.37,-0.709],[1.249,-0.703],[1.138,-0.693],[1.036,-0.677],[0.938,-0.654],[0.833,-0.622],[0.73,-0.582],[0.681,-0.56],[0.64,-0.539],[0.602,-0.518],[0.572,-0.5],[0.552,-0.489],[0.537,-0.48],[0.527,-0.474],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.52,-0.47],[0.544,-0.404],[0.544,-0.387],[0.544,-0.357],[0.544,-0.314],[0.544,-0.254],[0.544,-0.18],[0.544,-0.082],[0.544,0.022],[0.544,0.118],[0.544,0.233],[0.544,0.343],[0.544,0.465],[0.544,0.602],[0.546,0.725],[0.549,0.848],[0.554,0.957],[0.561,1.057],[0.571,1.164],[0.585,1.29],[0.602,1.419],[0.619,1.534],[0.636,1.64],[0.654,1.753],[0.671,1.864],[0.691,1.988],[0.712,2.124],[0.731,2.244],[0.75,2.362],[0.767,2.468],[0.782,2.566],[0.8,2.676],[0.82,2.804],[0.84,2.93],[0.858,3.043],[0.874,3.148],[0.892,3.261],[0.908,3.374],[0.925,3.502],[0.939,3.633],[0.951,3.76],[0.959,3.874],[0.964,3.979],[0.967,4.079],[0.97,4.194],[0.971,4.325],[0.971,4.451],[0.971,4.563],[0.971,4.678],[0.971,4.785],[0.971,4.901],[0.971,5.034],[0.971,5.158],[0.971,5.288],[0.971,5.401],[0.971,5.505],[0.971,5.606],[0.971,5.725],[0.971,5.855],[0.971,5.98],[0.971,6.09],[0.971,6.205],[0.971,6.313],[0.971,6.432],[0.971,6.568],[0.989,6.69],[1.086,6.772],[1.195,6.795],[1.296,6.805],[1.4,6.812],[1.522,6.817],[1.653,6.821],[1.774,6.823],[1.882,6.824],[1.997,6.825],[2.107,6.826],[2.228,6.827],[2.366,6.827],[2.489,6.828]],"rows":10}}; // sizes and anchors, written by the render scripts
 const metre=()=>tall?.7:.55, kit=()=>tall?'t':'w'; // road units per metre; t = tall screens (seen from higher up), w = wide
-const PICS={};
-function pic(name,z,film){ // the picture once it has loaded, otherwise null; starts loading only when it is near
-  let p=PICS[name]; if(!p){ if(z>13) return null; p=PICS[name]={set:null}; const im=new Image(); im.decoding='async';
-    im.onload=()=>{ const done=()=>{ p.set=film?im:sheet(im.naturalWidth,im.naturalHeight,x=>x.drawImage(im,0,0)); if(!film) p.set.bare=true; p.born=performance.now(); dirty=true; }; im.decode?im.decode().then(done,done):done(); };
-    im.src='scenes/'+name+'.webp'; }
-  return p.set; }
+const PICS={}; let tidied=0;
+/* The picture once it has loaded, otherwise null. It starts loading only when it is near. Phones get smaller films (_s) and
+   half-size wall pictures, which match their screens and keep the phone's memory free. */
+function pic(name,z,film){
+  let p=PICS[name]; if(p){ p.used=performance.now(); return p.set; } if(z>13) return null; p=PICS[name]={set:null,used:performance.now()};
+  const im=new Image(), small=phone(); im.decoding='async';
+  im.onload=()=>{ const done=()=>{ const h=small&&!film&&im.naturalHeight>420?.5:1; p.set=film?im:sheet(Math.round(im.naturalWidth*h),Math.round(im.naturalHeight*h),x=>{ x.imageSmoothingQuality='high'; x.drawImage(im,0,0,Math.round(im.naturalWidth*h),Math.round(im.naturalHeight*h)); }); if(!film) p.set.bare=true; calmUntil=Math.max(calmUntil,performance.now()+1500); dirty=true; }; im.decode?im.decode().then(done,done):done(); };
+  im.src='scenes/'+(small&&FILMS[name]?.small?name.replace(/_t$/,'_s'):name)+'.webp';
+  return null; }
+function tidyPics(now){ if(!phone()||now-tidied<2000) return; tidied=now; for(const n in PICS) if(PICS[n].set&&now-PICS[n].used>5000) delete PICS[n]; } // let go of what is behind you
+const cell=(im,m)=>[(im.naturalWidth||im.width)/m.cols,(im.naturalHeight||im.height)/m.rows]; // size of one frame in the file that was loaded
 /* a picture on a wall beside the road. x, y and z in road units */
 function wallPic(name,x,y0,y1,z0,z1){ const s=pic(name,z0); if(s) wall(x,y0,y1,z0,z1,s); }
 /* a picture or film standing at road position X, distance z. o: phase (seconds), mirror, frame (function of time), alpha */
@@ -627,7 +638,7 @@ function film(name,X,z,t,o={}){
   const id=name+'_'+kit(), m=FILMS[id]; if(!m||z<NEAR*3) return; const im=pic(id,z,true); if(!im) return;
   const k=metre()*f/z/m.ppm, w=m.fw*k, h=m.fh*k, gx=px(X,z), x=o.mirror?gx-(m.fw-m.ax)*k:gx-m.ax*k, y=py(0,z)-m.ay*k; if(x>W||x+w<0) return;
   const n=m.frames, T=t+(o.phase||0), pos=o.frame?clamp(o.frame(T),0,n-1):mod(T*m.fps,n), i=Math.floor(pos), a=(o.alpha??1)*(1-fogK(z));
-  const put=(j,al)=>{ if(al<=0) return; g.globalAlpha=al; g.drawImage(im,(j%m.cols)*m.fw,Math.floor(j/m.cols)*m.fh,m.fw,m.fh,x,y,w,h); };
+  const [cw,ch]=cell(im,m), put=(j,al)=>{ if(al<=0) return; g.globalAlpha=al; g.drawImage(im,(j%m.cols)*cw,Math.floor(j/m.cols)*ch,cw,ch,x,y,w,h); };
   g.save(); if(o.mirror){ g.translate(2*x+w,0); g.scale(-1,1); }
   const cut=!o.frame&&m.fade?clamp((pos-(n-m.fade))/m.fade):0; if(m.shadow) put(n,a); put(i,a); if(cut) put(0,a*cut); // melts back to the start of the loop
   g.restore(); g.globalAlpha=1; }
@@ -642,13 +653,14 @@ const prvPic=n=>pic('private/'+n,1); // the caller has already checked that it i
 /* part ua..ub of a picture on a wall along the road, one upright slice at a time */
 function prvWall(set,x,y0,y1,z0,z1,ua=0,ub=1,coarse=1){
   if(z1<=NEAR) return; const n0=Math.max(z0,NEAR), a=px(x,n0), b=px(x,z1), snapTo=v=>Math.round(v*dpr)/dpr, lo=snapTo(Math.max(Math.min(a,b),0)), hi=snapTo(Math.min(Math.max(a,b),W)); if(hi<=lo) return; // whole pixels: slices of clear glass must not overlap
-  const k=f*(x-camX), hh=f*(y1-y0), tex=mip(set,hh/((n0+z1)/2)*dpr), tw=tex.width, th=tex.height, step=Math.max(1,Math.round(coarse*(quality?2:tall?.5:1)*dpr))/dpr, us=(ub-ua)/(z1-z0)*tw, u0=ua*tw, uM=ub*tw;
-  for(let q=lo;q<hi;q+=step){ const e=Math.min(hi,q+step), zs=k/(q-vx), ze=k/(e-vx), zm=(zs+ze)/2; let a0=u0+(Math.min(zs,ze)-z0)*us, a1=u0+(Math.max(zs,ze)-z0)*us; a0=clamp(a0,u0,uM-.6); a1=clamp(a1,a0+.5,uM);
-    g.drawImage(tex,a0,0,a1-a0,th,q,py(y1,zm),e-q,hh/zm); } }
+  const k=f*(x-camX), hh=f*(y1-y0), tex=mip(set,hh/((n0+z1)/2)*dpr), tw=tex.width, step=stripStep(2*coarse), us=(ub-ua)/(z1-z0)*tw, u0=ua*tw, uM=ub*tw;
+  for(let q=lo;q<hi;q+=step){ const e=Math.min(hi,q+step), zs=k/(q-vx), ze=k/(e-vx); let a0=u0+(Math.min(zs,ze)-z0)*us, a1=u0+(Math.max(zs,ze)-z0)*us; a0=clamp(a0,u0,uM-.6); a1=clamp(a1,a0+.5,uM);
+    const c=lean(tex,(a1-a0)/((e-q)*dpr)), r=c.width/tw; strip(c,a0*r,(a1-a0)*r,q,e,x,y0,y1,k); }
+  upright(); }
 /* a picture that lies flat at height y: one row of pixels at a time. v0..v1 = the depth the picture covers, za..zb = where that is */
 function prvFlat(set,s,xa,xb,y,za,zb){
   if(zb<=NEAR||y>=camY) return; const c=f*(camY-y), n0=Math.max(za,NEAR), top=Math.max(0,vy+c/zb), low=Math.min(H,vy+c/n0); if(low<=top) return;
-  const tex=mip(set,(low-top)*dpr*1.3), tw=tex.width, th=tex.height, step=(quality?2:dpr>1.4?2:1)/dpr; g.save(); if(s<0) g.scale(-1,1); // the left side is the mirror image
+  const tex=mip(set,(low-top)*dpr*1.3), tw=tex.width, th=tex.height, step=(quality||dpr>1.4?2:1)/dpr; g.save(); if(s<0) g.scale(-1,1); // the left side is the mirror image
  
   for(let q=Math.floor(top*dpr)/dpr;q<low;q+=step){ // whole pixels, so that no seams show
     const e=q+step, z=c/Math.max(1e-3,(q+e)/2-vy), v0=clamp((zb-c/Math.max(1e-3,q-vy))/(zb-za))*th, v1=clamp((zb-c/(e-vy))/(zb-za))*th, n=clamp(v1-v0,1,th), v=Math.min(v0,th-n), a=s*px(s*xa,z), b=s*px(s*xb,z); g.drawImage(tex,0,v,tw,n,a,q,b-a,step); }
@@ -663,7 +675,7 @@ function prvWalker(q,i,s,x0,m,F){
   const im=pic('private/walker_'+kit(),1,true); if(!im) return; const [u,v]=q.track[i], z=F+v*m; if(z<NEAR*2) return;
   const wide=1+.07*clamp((.6-v)/1.4); // near the edge of the picture everything is seen a little wider
   const yr=q.yr+.47+v, k=m*f/z/(q.ppm*q.yr/yr), x=px(s*(x0+(u-.05-.06*clamp((.3-v)/.75))*m),z)-q.ax*k*wide, y=py(0,z)-q.ay*k; if(x>W||x+q.fw*k*wide<0) return;
-  g.drawImage(im,(i%q.cols)*q.fw,Math.floor(i/q.cols)*q.fh,q.fw,q.fh,x,y,q.fw*k*wide,q.fh*k); }
+  const [cw,ch]=cell(im,q); g.drawImage(im,(i%q.cols)*cw,Math.floor(i/q.cols)*ch,cw,ch,x,y,q.fw*k*wide,q.fh*k); }
 /* small lights of cabinet c (of six): every status light plus some of the drive lights */
 const prvLeds=[]; function prvLights(c){ if(!prvLeds[c]){ const all=(FILMS['private/cabinets']?.leds||[]).filter(l=>Math.floor(l[0]*6)===c); prvLeds[c]=all.map((l,i)=>[l[0]*3.6-c*.6,l[1],LIGHTS[l[2]],l[3],i]); } return prvLeds[c]; }
 
@@ -798,11 +810,12 @@ function aihWall(t){ // the video wall, redrawn about fifteen times a second
 }
 /* the screens in perspective. Unlike wall(), it reads left to right on the right-hand side and picks the sharpest size for every slice */
 function aihPanel(x,y0,y1,z0,z1,set){
-  if(z1<=NEAR) return; const n=Math.max(z0,NEAR), lo=Math.max(px(x,z1),0), hi=Math.min(px(x,n),W); if(hi<=lo) return;
-  const k=f*(x-camX), hh=f*(y1-y0), step=quality?1.5:1/Math.min(dpr,2), old=g.imageSmoothingQuality; g.imageSmoothingQuality='medium';
-  for(let s=lo;s<hi;s+=step){ const e=Math.min(hi,s+step), za=k/(s-vx), zb=k/(e-vx), zm=(za+zb)/2, ua=1-(za-z0)/(z1-z0), ub=1-(zb-z0)/(z1-z0), h=hh/zm;
-    const ratio=Math.sqrt(Math.max(.2,(ub-ua)*set[0].width/((e-s)*dpr))*Math.max(.2,set[0].height/(h*dpr))), c=set[ratio>4?2:ratio>1.9?1:0], w=c.width, a=clamp(ua,0,1)*w;
-    g.drawImage(c,Math.min(a,w-.6),0,Math.max(.5,Math.min((ub-ua)*w,w-a)),c.height,s,py(y1,zm),e-s+.35,h); }
+  if(z1<=NEAR) return; const n=Math.max(z0,NEAR), lo=snapPx(Math.max(px(x,z1),0)), hi=snapPx(Math.min(px(x,n),W)); if(hi<=lo) return;
+  const k=f*(x-camX), hh=f*(y1-y0), step=stripStep(2), old=g.imageSmoothingQuality; g.imageSmoothingQuality='medium';
+  for(let s=lo;s<hi;s+=step){ const e=Math.min(hi,s+step), za=k/(s-vx), zb=k/(e-vx), ua=1-(za-z0)/(z1-z0), ub=1-(zb-z0)/(z1-z0), h=hh/((za+zb)/2);
+    const ratio=Math.sqrt(Math.max(.2,(ub-ua)*set[0].width/((e-s)*dpr))*Math.max(.2,set[0].height/(h*dpr))), c=set[ratio>4?2:ratio>1.9?1:0], w=c.width, u=Math.min(clamp(ua,0,1)*w,w-.6);
+    strip(c,u,Math.max(.5,Math.min((ub-ua)*w,w-u)),s,e,x,y0,y1,k); }
+  upright();
   g.imageSmoothingQuality=old; veil(()=>{ g.moveTo(lo,py(y0,k/(lo-vx)));g.lineTo(lo,py(y1,k/(lo-vx)));g.lineTo(hi,py(y1,k/(hi-vx)));g.lineTo(hi,py(y0,k/(hi-vx))); },(n+z1)/2);
 }
 function aiScene(z0,add){
@@ -880,7 +893,7 @@ function build(){
   const both=(z,fn)=>[-1,1].forEach(s=>add(z,(r,t)=>fn(s,r,t)));
   const h=y=>y*(tall?1.35:short?.6:1);
   // 1 servers: rows of three racks with a gap between them
-  for(let k=0;k<4;k++) for(let j=2;j>=0;j--) both(S+1.42+k*1.42+j*.4,(s,z,t)=>rack(s,1.24,1.86,h(1.1),z,.4,(k+j+(s>0?1:0))%3,j===0,t));
+  for(let k=0;k<4;k++) for(let j=2;j>=0;j--) both(S+1.42+k*1.42+j*.4,(s,z,t)=>rack(s,1.24,1.86,h(1.1),z,.4,(k+j+(s>0?1:0))%3,j===0,t,j===2&&k<3?.22:0));
   // 2 hosting: websites floating beside the road, all of them running
   for(let k=0;k<4;k++) both(2*S+2.3+k*1.15,(s,z0,t)=>{
     const n=k*2+(s>0?1:0), z=z0+(s>0?.42:0)+.1*Math.sin(t*.7+n*1.9), up=.045*Math.sin(t*1.15+n*2.3);
@@ -905,9 +918,9 @@ const css=n=>parseFloat(getComputedStyle(document.documentElement).getPropertyVa
 let ft,fs,fb;
 function layout(){
   if(done) return;
-  const r=stage.getBoundingClientRect(), d=Math.min(devicePixelRatio||1,quality?1.25:2);
+  const r=stage.getBoundingClientRect(), small=r.width<=520&&r.height>r.width, d=Math.min(devicePixelRatio||1,small?[2.5,2,2][quality]:[2,1.75,1.5][quality]);
   const nw=r.width,nh=r.height; if(nw===W&&nh===H) return;
-  W=nw;H=nh;dpr=d; cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
+  W=nw;H=nh; cv.width=Math.round(W*d);cv.height=Math.round(H*d);dpr=cv.width/W;g.setTransform(dpr,0,0,dpr,0,0);
   ft=css('--ft');fs=css('--fs');fb=css('--fb');
   const iw=W-2*fs, ih=H-ft-fb; tall=iw/ih<.95; short=ih<430;
   cx=W/2; hy=ft+ih*(tall?.4:short?.45:.41); const low=$('#sky').offsetTop+Math.max(...skies.map(e=>e.offsetHeight))+12+H*.035; // where the text ends
@@ -930,7 +943,8 @@ function paint(now){
   requestAnimationFrame(paint);
   const dt=Math.min(.05,(now-lastT)/1000||.016); lastT=now;
   const top=drive.getBoundingClientRect(); seen=top.bottom>0; if(!seen) return;
-  if(!quality&&!document.hidden&&now>4000){ slow=dt>.03?slow+1:Math.max(0,slow-1); if(slow>45){ quality=1; H=0; layout(); } }
+  // battery savers hold the screen at 30 frames a second, so only a pace well below that counts as slow
+  if(!document.hidden&&now>5000&&now>calmUntil&&quality<2){ pace+=(dt-pace)*.03; if(pace>(quality?.046:.040)){ quality++; pace=.02; calmUntil=now+4000; H=0; layout(); } }
   const p=progress(), goal=zOf(p);
   if(intro>0){ intro=Math.max(0,intro-dt/1.5); dirty=true; }
   const kz=calm.matches?1:1-Math.exp(-dt*11), ks=calm.matches?1:1-Math.exp(-dt*7);
@@ -945,11 +959,13 @@ function paint(now){
   // the vanishing point follows the pointer; the ground at your feet stays put
   const dx=sx*(tall?.26:.16)*(W/2-fs), dy=sy*H*.035;
   vx=cx+dx; vy=hy+dy; camX=dx*1.15/f; camY=eye-dy*1.15/f;
-  g.fillStyle='#fff'; g.fillRect(0,0,W,H);
+  upright(); g.fillStyle='#fff'; g.fillRect(0,0,W,H);
   rails(NEAR,Infinity);
   for(const t of titles){ const r=t.z-camZ; if(r>-1.2&&r<24) letters(t.p,r); }
   const T=calm.matches?3.4:now/1000;
-  for(const it of items){ const r=it.z-camZ; if(r>-1.2&&r<27) it.draw(r,T); }
+  const reach=phone()?17:27; // on a small screen anything further is only a few pixels
+  for(const it of items){ const r=it.z-camZ; if(r>-1.2&&r<reach) it.draw(r,T); }
+  tidyPics(now);
   skies.forEach((el,i)=>{ const o=clamp(1-Math.abs(at-i)*5.5)*(i?1:clamp(k*3-2));
     if(el._o!==o){ el._o=o; el.style.opacity=o; const live=o>.5; el.classList.toggle('live',live); const a=el.querySelector('a'); if(a) a.tabIndex=live?0:-1; el.style.visibility=o?'visible':'hidden'; }
     if(o) el.style.transform=`translateY(${((i-at)*-60).toFixed(1)}px)`; });
